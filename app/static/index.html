@@ -42,14 +42,20 @@
     td { padding:5px 6px; border-bottom:1px solid var(--line); white-space:nowrap; }
     td.t { font-family: ui-monospace, SFMono-Regular, monospace; }
     .scroll { max-height:300px; overflow:auto; }
+    .sample-scroll { max-height:340px; }
+    .sample-controls { display:flex; flex-wrap:wrap; gap:14px; margin-bottom:4px; }
+    .sample-controls label { margin:0; }
+    tr.skip-row td { color:var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+    tr.skip-row .t { font-family: ui-monospace, SFMono-Regular, monospace; }
     .legend { color:var(--muted); font-size:.8rem; margin-top:8px; line-height:1.45; }
+    .legend code { font-size:.78rem; background:var(--bg); border:1px solid var(--line); border-radius:5px; padding:1px 5px; }
     .flash { font-size:.82rem; color:var(--warn); min-height:1.2em; }
   </style>
 </head>
 <body>
 <header>
   <h1>授时网关 · 样例源演示</h1>
-  <p>网关通过 UDP 定时探测两台本地 NTP 样例源；主源超时才用同轮按时应答的备源。发放的时间戳按顺序不会倒退。</p>
+  <p>网关通过 UDP 定时探测两台本地 NTP 样例源；主源超时才用同轮按时应答的备源。页面可用<b>一次 HTTP 请求</b>按节拍流式采样，时间戳按发放顺序不会倒退。</p>
 </header>
 <main>
   <section class="card" id="gateway-card">
@@ -57,12 +63,35 @@
     <div class="big" id="current-time">—</div>
     <dl class="kv" id="gateway-kv"></dl>
     <div class="actions">
-      <a class="btn primary" href="/api/time" target="_blank">取一个时间戳</a>
-      <button id="issue-btn">连续发放 5 个</button>
+      <a class="btn primary" href="/api/time" target="_blank" rel="noopener">单笔取时 /api/time</a>
       <button id="probe-btn">立即探测一轮</button>
     </div>
     <div class="flash" id="flash"></div>
-    <div class="legend">连续发放时会记录每次时间戳；即使切换到慢 2 秒的备源，序号靠后的时间戳也不会更早，而是经过约 4 秒的平滑追赶后与备源一致。</div>
+    <div class="legend">单笔取时始终走 <code>/api/time</code>；下面的「节拍采样」把原来逐笔调用 <code>/api/time</code> 的连续取时改成<b>一次 HTTP 请求</b>，按节拍流式返回实际发放的时间戳。即使切换到慢 2 秒的备源，序号靠后的时间戳也不会更早，而是经过约 4 秒的平滑追赶后与备源一致。</div>
+  </section>
+
+  <section class="card" id="sampling-card">
+    <h2>节拍采样 · 单次连接 <span class="pill" id="sample-pill">空闲</span></h2>
+    <div class="sample-controls">
+      <label><span>计划次数</span><input type="number" id="sample-count" min="1" max="5000" step="1" value="10"></label>
+      <label><span>间隔 (秒)</span><input type="number" id="sample-interval" min="0" max="3600" step="0.1" value="0.5"></label>
+    </div>
+    <div class="actions">
+      <button id="sample-start-btn" class="primary">开始采样（一次请求）</button>
+      <button id="sample-stop-btn" disabled>中途停止</button>
+    </div>
+    <dl class="kv" id="sample-kv">
+      <dt>计划节拍</dt><dd id="sample-stat-plan">—</dd>
+      <dt>已发放</dt><dd id="sample-stat-issued">0</dd>
+      <dt>跳过节拍</dt><dd id="sample-stat-skipped">0</dd>
+      <dt>已经过</dt><dd id="sample-stat-elapsed">0.0 s</dd>
+    </dl>
+    <div class="scroll sample-scroll"><table>
+      <thead><tr><th>节拍</th><th>时间戳</th><th>来源</th><th>状态</th><th>残差 (ms)</th><th>标记</th></tr></thead>
+      <tbody id="sample-body"><tr><td colspan="6">填写计划次数与间隔后开始；一个 HTTP 请求按节拍逐笔返回，边收边显示。</td></tr></tbody>
+    </table></div>
+    <div class="flash" id="sample-flash"></div>
+    <div class="legend">节拍按<b>实际经过时间</b>排绝对时刻；每笔都复用网关的发放逻辑，取当时的时间戳与来源并写入发放记录。连接写入受阻时，除正在写出的一笔外最多再暂存一笔已发放采样；赶不上的节拍直接跳过并标明节拍号，跳过的不发放、不入记录。停止或连接断开即停止发放，已发放的照常保留。采样期间单笔取时不受影响。</div>
   </section>
 
   <section class="card">
@@ -95,12 +124,12 @@
   </section>
 
   <section class="card">
-    <h2>连续发放的时刻</h2>
+    <h2>网关发放记录</h2>
     <div class="scroll"><table>
       <thead><tr><th>#</th><th>时间戳</th><th>来源</th><th>状态</th><th>残差 (ms)</th></tr></thead>
-      <tbody id="issued-body"><tr><td colspan="5">点击「连续发放 5 个」查看。</td></tr></tbody>
+      <tbody id="issued-body"><tr><td colspan="5">单笔取时与节拍采样的每一笔发放都会记录在这里。</td></tr></tbody>
     </table></div>
-    <div class="legend">时间戳为 Unix 秒（含小数），按发放顺序排列。每次发放都校验不得小于上一次。</div>
+    <div class="legend">时间戳为 Unix 秒（含小数），按发放顺序排列。每次发放都校验不得小于上一次；采样中被跳过的节拍不会出现在本记录里。</div>
   </section>
 </main>
 
@@ -172,46 +201,182 @@ function renderRounds(rounds) {
   }).join("");
 }
 
-let issuedList = [];
-let burstActive = false;
 function renderIssued(stamps) {
   const body = $("issued-body");
   if (!stamps.length) return;
-  body.innerHTML = stamps.map((s, i) => {
+  // /api/state returns the log oldest-first; show newest at the top.
+  body.innerHTML = stamps.slice().reverse().map((s, i) => {
     const status = s.synchronized ? (s.slew ? "追赶" : "同步") : "未同步";
-    return `<tr><td>${i + 1}</td><td class="t">${s.timestamp.toFixed(4)}</td><td>${s.source}</td><td>${status}</td><td>${ms(s.residual)}</td></tr>`;
+    return `<tr><td>${i + 1}</td><td class="t">${Number(s.timestamp).toFixed(4)}</td><td>${s.source}</td><td>${status}</td><td>${ms(s.residual)}</td></tr>`;
   }).join("");
 }
 
-let worstBackwards = 0;
-async function issueFive() {
-  burstActive = true;
-  const body = $("issued-body");
-  issuedList = [];
-  body.innerHTML = "";
-  let prev = null;
-  try {
-    for (let i = 0; i < 5; i++) {
-      const res = await fetch("/api/time");
-      if (!res.ok) {
-        $("flash").textContent = "网关尚未校准，时间暂不可用。";
-        return;
-      }
-      const stamp = await res.json();
-      if (prev != null && stamp.timestamp < prev) {
-        worstBackwards++;
-        $("flash").textContent = "检测到倒退！" + (prev - stamp.timestamp).toFixed(4) + "s";
-      }
-      prev = stamp.timestamp;
-      issuedList.push(stamp);
-      renderIssued(issuedList);
-      await new Promise(r => setTimeout(r, 120));
-    }
-    if (!worstBackwards) $("flash").textContent = "连续发放完成，未检测到倒退。";
-  } finally {
-    burstActive = false;
-    await refresh();
+// ----- 节拍采样：一次 HTTP 请求，NDJSON 逐笔返回 ---------------------
+const samplePillEl = $("sample-pill");
+const sampleBodyEl = $("sample-body");
+const sampleFlashEl = $("sample-flash");
+let sampleAbort = null;
+let sampleIssued = 0;
+let sampleSkipped = 0;
+
+function setSampleRunning(running) {
+  $("sample-start-btn").disabled = running;
+  $("sample-stop-btn").disabled = !running;
+  $("sample-count").disabled = running;
+  $("sample-interval").disabled = running;
+}
+
+function setSampleStat(id, value) { $(id).textContent = value; }
+
+function resetSampleTable() {
+  sampleBodyEl.innerHTML = "";
+  sampleIssued = 0;
+  sampleSkipped = 0;
+  setSampleStat("sample-stat-plan", "—");
+  setSampleStat("sample-stat-issued", "0");
+  setSampleStat("sample-stat-skipped", "0");
+  setSampleStat("sample-stat-elapsed", "0.0 s");
+  sampleFlashEl.textContent = "";
+}
+
+function appendSampleFrame(frame) {
+  const tr = document.createElement("tr");
+  if (frame.type === "stamp") {
+    const status = frame.synchronized ? (frame.slew ? "追赶" : "同步") : "未同步";
+    tr.innerHTML =
+      `<td>${frame.beat}</td>` +
+      `<td class="t">${Number(frame.timestamp).toFixed(4)}</td>` +
+      `<td>${frame.source}</td>` +
+      `<td>${status}</td>` +
+      `<td>${ms(frame.residual)}</td>` +
+      `<td>发放</td>`;
+  } else if (frame.type === "skip") {
+    tr.className = "skip-row";
+    tr.innerHTML =
+      `<td>${frame.beat}</td>` +
+      `<td class="t" colspan="4">赶不上节拍，跳过（未发放、不入记录）</td>` +
+      `<td>跳过 #${frame.beat}</td>`;
   }
+  sampleBodyEl.appendChild(tr);
+  const scroller = sampleBodyEl.closest(".scroll");
+  if (scroller) scroller.scrollTop = scroller.scrollHeight;
+}
+
+function handleSampleFrame(frame) {
+  if (frame.type === "start") {
+    setSampleStat("sample-stat-plan", String(frame.count));
+    pill(samplePillEl, "采样中", "warn");
+  } else if (frame.type === "stamp") {
+    sampleIssued += 1;
+    appendSampleFrame(frame);
+    setSampleStat("sample-stat-issued", String(sampleIssued));
+  } else if (frame.type === "skip") {
+    sampleSkipped += 1;
+    appendSampleFrame(frame);
+    setSampleStat("sample-stat-skipped", String(sampleSkipped));
+  }
+  if (frame.elapsed != null) {
+    setSampleStat("sample-stat-elapsed", Number(frame.elapsed).toFixed(2) + " s");
+  }
+}
+
+function finishSample(terminal) {
+  setSampleRunning(false);
+  sampleAbort = null;
+  if (terminal && terminal.type === "done") {
+    pill(samplePillEl, "已完成", "ok");
+    sampleFlashEl.textContent =
+      `采样完成：计划 ${terminal.count} 拍，发放 ${terminal.issued} 笔，跳过 ${terminal.skipped} 个节拍；发放记录已更新。`;
+  } else if (terminal && terminal.type === "stopped") {
+    pill(samplePillEl, "已停止", "warn");
+    sampleFlashEl.textContent =
+      `已中途停止：发放 ${terminal.issued} 笔、跳过 ${terminal.skipped} 个节拍；已发放的时间戳保留在网关记录中。`;
+  } else if (terminal && terminal.type === "error") {
+    pill(samplePillEl, "异常", "bad");
+    sampleFlashEl.textContent = "采样出错：" + (terminal.error || "未知错误");
+  } else {
+    pill(samplePillEl, "连接结束", "");
+  }
+  refresh();
+}
+
+async function startSampling() {
+  if (sampleAbort) return;
+  const count = Math.floor(Number($("sample-count").value));
+  const interval = Number($("sample-interval").value);
+  if (!Number.isFinite(count) || count < 1 || count > 5000) {
+    sampleFlashEl.textContent = "计划次数需为 1–5000 的整数。";
+    return;
+  }
+  if (!Number.isFinite(interval) || interval < 0 || interval > 3600) {
+    sampleFlashEl.textContent = "间隔需为 0–3600 秒。";
+    return;
+  }
+
+  resetSampleTable();
+  setSampleRunning(true);
+  pill(samplePillEl, "连接中…", "warn");
+
+  const controller = new AbortController();
+  sampleAbort = controller;
+  let terminal = null;
+
+  const dispatchLine = (line) => {
+    if (!line) return;
+    let frame;
+    try { frame = JSON.parse(line); } catch { return; }
+    if (frame.type === "done" || frame.type === "stopped" || frame.type === "error") {
+      terminal = frame;
+    }
+    handleSampleFrame(frame);
+  };
+
+  try {
+    const url = `/api/sample?count=${encodeURIComponent(count)}&interval=${encodeURIComponent(interval)}`;
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { "Accept": "application/x-ndjson" },
+    });
+    if (!response.ok || !response.body) {
+      const text = await response.text().catch(() => "");
+      throw new Error(`HTTP ${response.status} ${text.slice(0, 200)}`);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline;
+      while ((newline = buffer.indexOf("\n")) !== -1) {
+        dispatchLine(buffer.slice(0, newline).trim());
+        buffer = buffer.slice(newline + 1);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) dispatchLine(buffer.trim());
+    finishSample(terminal);
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      // 值班员点了「中途停止」（或连接被关闭）：服务器端会停止发放。
+      pill(samplePillEl, "已停止", "warn");
+      sampleFlashEl.textContent =
+        `已中途停止：共显示发放 ${sampleIssued} 笔、跳过 ${sampleSkipped} 个节拍；已发放的记录保留。`;
+    } else {
+      pill(samplePillEl, "失败", "bad");
+      sampleFlashEl.textContent = "采样请求失败：" + (err && err.message ? err.message : err);
+    }
+    setSampleRunning(false);
+    sampleAbort = null;
+    refresh();
+  }
+}
+
+function stopSampling() {
+  // Aborting the single stream request closes the connection; the server
+  // detects the teardown and stops the beat loop.
+  if (sampleAbort) sampleAbort.abort();
 }
 
 async function postSource(name) {
@@ -237,12 +402,9 @@ async function refresh() {
     renderSource("primary", data.sources.primary);
     renderSource("secondary", data.sources.secondary);
     renderRounds(data.rounds);
-    // Keep the burst table while it is being filled; otherwise mirror
-    // the gateway's own issuance log (oldest first, newest at the bottom).
-    if (!burstActive) {
-      issuedList = data.issued.slice().reverse();
-      renderIssued(issuedList);
-    }
+    // Mirror the gateway's own issuance log (oldest first from the API);
+    // sampling stamps land here because every beat calls gateway.issue().
+    renderIssued(data.issued);
   } catch (e) {
     $("flash").textContent = "状态获取失败：" + e;
   }
@@ -251,7 +413,8 @@ async function refresh() {
 document.querySelectorAll("[data-save]").forEach(btn => {
   btn.addEventListener("click", () => postSource(btn.dataset.save));
 });
-$("issue-btn").addEventListener("click", issueFive);
+$("sample-start-btn").addEventListener("click", startSampling);
+$("sample-stop-btn").addEventListener("click", stopSampling);
 $("probe-btn").addEventListener("click", async () => {
   await fetch("/api/probe", { method: "POST" });
   $("flash").textContent = "已强制探测一轮。";
